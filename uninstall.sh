@@ -5,10 +5,21 @@ set -euo pipefail
 
 APP_NAME="py-file-opener"
 DEFAULT_REPO="manojmanivannan/py-file-opener"
+RC_START="# >>> py-file-opener >>>"
+RC_END="# <<< py-file-opener <<<"
 
 PREFIX="${PREFIX:-$HOME/.local}"
 INSTALL_DIR="${INSTALL_DIR:-}"
+SHELL_RC="${PY_FILE_OPENER_SHELL_RC:-}"
 PURGE=0
+TMP_DIR=""
+
+cleanup() {
+  if [[ -n "$TMP_DIR" && -d "$TMP_DIR" ]]; then
+    rm -rf "$TMP_DIR"
+  fi
+}
+trap cleanup EXIT
 
 die() {
   printf 'Error: %s\n' "$*" >&2
@@ -17,7 +28,7 @@ die() {
 
 usage() {
   cat <<EOF
-Uninstall $APP_NAME.
+Uninstall $APP_NAME and remove the managed \`fo\` shell function block.
 
 Usage:
   curl -fsSL https://raw.githubusercontent.com/$DEFAULT_REPO/main/uninstall.sh | bash
@@ -25,12 +36,13 @@ Usage:
   ./uninstall.sh [--purge]
 
 Options:
-  --purge  Also remove frecency history cache (\${XDG_CACHE_HOME:-\$HOME/.cache}/$APP_NAME)
+  --purge     Also remove frecency history cache (\${XDG_CACHE_HOME:-\$HOME/.cache}/$APP_NAME)
   -h, --help  Show this help message
 
 Environment variables:
-  PREFIX       Installation prefix (default: \$HOME/.local)
-  INSTALL_DIR  Virtualenv parent dir (default: \$PREFIX/share/$APP_NAME)
+  PREFIX                   Installation prefix (default: \$HOME/.local)
+  INSTALL_DIR              Virtualenv parent dir (default: \$PREFIX/share/$APP_NAME)
+  PY_FILE_OPENER_SHELL_RC  Override shell rc file to clean (default: ~/.zshrc and ~/.bashrc)
 EOF
 }
 
@@ -49,6 +61,46 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+strip_shell_fn() {
+  local rc_file="$1"
+  if [[ ! -f "$rc_file" ]]; then
+    return 1
+  fi
+  if ! grep -qxF "$RC_START" "$rc_file" || ! grep -qxF "$RC_END" "$rc_file"; then
+    return 1
+  fi
+
+  if [[ -z "$TMP_DIR" ]]; then
+    TMP_DIR="$(mktemp -d)"
+  fi
+  local out_tmp="$TMP_DIR/rc.out"
+
+  awk -v start="$RC_START" -v end="$RC_END" '
+    $0 == start {
+      if (has_prev && prev != "") print prev
+      has_prev = 0
+      skip = 1
+      next
+    }
+    skip && $0 == end {
+      skip = 0
+      next
+    }
+    !skip {
+      if (has_prev) print prev
+      prev = $0
+      has_prev = 1
+    }
+    END {
+      if (has_prev) print prev
+    }
+  ' "$rc_file" > "$out_tmp"
+
+  cat "$out_tmp" > "$rc_file"
+  printf 'Removed fo() shell function from %s\n' "$rc_file"
+  return 0
+}
 
 main() {
   local prefix="${PREFIX%/}"
@@ -71,6 +123,19 @@ main() {
     rmdir "$install_dir" 2>/dev/null || true
     printf 'Removed %s\n' "$venv_dir"
     removed=1
+  fi
+
+  if [[ -n "$SHELL_RC" ]]; then
+    if strip_shell_fn "$SHELL_RC"; then
+      removed=1
+    fi
+  else
+    local rc_candidate
+    for rc_candidate in "${ZDOTDIR:-$HOME}/.zshrc" "$HOME/.bashrc"; do
+      if strip_shell_fn "$rc_candidate"; then
+        removed=1
+      fi
+    done
   fi
 
   if [[ "$PURGE" -eq 1 && -d "$cache_dir" ]]; then
