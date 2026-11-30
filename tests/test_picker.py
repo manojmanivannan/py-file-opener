@@ -244,3 +244,54 @@ def test_main_select_empty_entries_raises_immediately(monkeypatch):
 
     with pytest.raises(PickerCancelled):
         main_select([], make_config(), which=lambda name: "/usr/bin/" + name)
+
+
+# --- _build_inquirer_render -------------------------------------------------
+
+
+def _make_checkbox(choices):
+    import inquirer
+
+    from py_file_opener.picker import _build_inquirer_render
+
+    render = _build_inquirer_render(inquirer)
+    question = inquirer.Checkbox("files", message="pick", choices=choices)
+    cb_cls = render.render_factory("checkbox")
+    return cb_cls(question, terminal=render.terminal, theme=render._theme, show_default=False)
+
+
+def test_inquirer_enter_with_no_selection_opens_focused_item():
+    from inquirer import errors
+    from readchar import key
+
+    cb = _make_checkbox(["a.py", "b.py", "c.py"])
+    cb.process_input(key.DOWN)
+
+    with pytest.raises(errors.EndOfInput) as exc_info:
+        cb.process_input(key.ENTER)
+
+    assert exc_info.value.selection == ["b.py"]
+
+
+def test_inquirer_enter_with_explicit_selection_uses_marked_items_only():
+    from inquirer import errors
+    from readchar import key
+
+    cb = _make_checkbox(["a.py", "b.py", "c.py"])
+    cb.process_input(key.SPACE)  # mark a.py
+    cb.process_input(key.DOWN)
+    cb.process_input(key.DOWN)  # focus c.py without marking it
+
+    with pytest.raises(errors.EndOfInput) as exc_info:
+        cb.process_input(key.ENTER)
+
+    assert exc_info.value.selection == ["a.py"]
+
+
+def test_inquirer_ctrl_c_still_cancels():
+    from readchar import key
+
+    cb = _make_checkbox(["a.py", "b.py"])
+
+    with pytest.raises(KeyboardInterrupt):
+        cb.process_input(key.CTRL_C)
