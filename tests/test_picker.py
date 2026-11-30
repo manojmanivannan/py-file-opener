@@ -295,3 +295,96 @@ def test_inquirer_ctrl_c_still_cancels():
 
     with pytest.raises(KeyboardInterrupt):
         cb.process_input(key.CTRL_C)
+
+
+class _KeySequence:
+    """Deterministic inquirer KeyEventGenerator stand-in."""
+
+    def __init__(self, keys):
+        self._iter = iter(keys)
+
+    def next(self):
+        from inquirer import events
+
+        return events.KeyPressed(next(self._iter))
+
+
+def test_inquirer_render_uses_fullscreen_and_restores_on_enter_and_cancel(monkeypatch):
+    import io
+
+    import blessed
+    import inquirer
+    from readchar import key
+
+    from py_file_opener.picker import _build_inquirer_render
+
+    def _run(keys):
+        stream = io.StringIO()
+        render = _build_inquirer_render(inquirer, event_generator=_KeySequence(keys))
+        render.terminal = blessed.Terminal(
+            kind="xterm-256color", force_styling=True, stream=stream
+        )
+        question = inquirer.Checkbox("files", message="pick", choices=["a.py", "b.py"])
+        return render.render(question), stream.getvalue(), render.terminal
+
+    chosen, written, term = _run([key.DOWN, key.ENTER])
+    assert chosen == ["b.py"]
+    assert term.enter_fullscreen in written
+    assert term.exit_fullscreen in written
+    assert written.index(term.enter_fullscreen) < written.index(term.exit_fullscreen)
+
+    with pytest.raises(KeyboardInterrupt):
+        _run([key.CTRL_C])
+
+    # Verify exit_fullscreen is also written when Ctrl-C cancels
+    stream = io.StringIO()
+    render = _build_inquirer_render(inquirer, event_generator=_KeySequence([key.CTRL_C]))
+    render.terminal = blessed.Terminal(
+        kind="xterm-256color", force_styling=True, stream=stream
+    )
+    question = inquirer.Checkbox("files", message="pick", choices=["a.py", "b.py"])
+    with pytest.raises(KeyboardInterrupt):
+        render.render(question)
+    cancel_out = stream.getvalue()
+    assert render.terminal.enter_fullscreen in cancel_out
+    assert render.terminal.exit_fullscreen in cancel_out
+
+
+def test_inquirer_render_erases_inline_when_fullscreen_unavailable(monkeypatch):
+    import io
+
+    import blessed
+    import inquirer
+    from readchar import key
+
+    from py_file_opener.picker import _build_inquirer_render
+
+    render = _build_inquirer_render(inquirer, event_generator=_KeySequence([key.ENTER]))
+    render.terminal = blessed.Terminal(
+        kind="xterm-256color", force_styling=True, stream=io.StringIO()
+    )
+    monkeypatch.setattr(render.terminal, "enter_fullscreen", "", raising=False)
+
+    calls = []
+    orig_relocate = render._relocate
+    orig_clear_eos = render.clear_eos
+
+    def _track_relocate():
+        calls.append(("relocate", render._position))
+        orig_relocate()
+
+    def _track_clear_eos():
+        calls.append(("clear_eos", render._position))
+        orig_clear_eos()
+
+    monkeypatch.setattr(render, "_relocate", _track_relocate)
+    monkeypatch.setattr(render, "clear_eos", _track_clear_eos)
+
+    question = inquirer.Checkbox("files", message="pick", choices=["a.py", "b.py"])
+    chosen = render.render(question)
+
+    assert chosen == ["a.py"]
+    # Final two cleanup steps must relocate from non-zero _position back to row 0 and clear_eos
+    assert calls[-2][0] == "relocate"
+    assert calls[-2][1] > 0
+    assert calls[-1] == ("clear_eos", 0)

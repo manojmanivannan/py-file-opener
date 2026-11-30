@@ -136,8 +136,13 @@ def main_select(
     return _inquirer_select(entries)
 
 
-def _build_inquirer_render(inquirer_mod):
-    """Build a ConsoleRender whose Checkbox opens the focused item on Enter when none are marked.
+def _build_inquirer_render(inquirer_mod, event_generator=None):
+    """Build a ConsoleRender for the inquirer fallback picker.
+
+    - Pressing Enter with no checkboxes marked submits the currently focused item.
+    - Renders on the terminal's alternate screen when supported (matching fzf),
+      or erases the menu inline otherwise, so the prompt leaves no menu clutter
+      behind once the user picks a file or cancels.
 
     Returns None when inquirer_mod is a lightweight test stub without render internals.
     """
@@ -161,7 +166,38 @@ def _build_inquirer_render(inquirer_mod):
                 return _FocusFallbackCheckbox
             return super().render_factory(question_type)
 
-    return _FocusFallbackRender()
+        def _go_to_end(self, render):
+            # Keep _position intact so inline cleanup can erase back to row 0.
+            pass
+
+        def render(self, question, answers=None):
+            question.answers = answers or {}
+            if question.ignore:
+                return question.default
+
+            clazz = self.render_factory(question.kind)
+            sub_render = clazz(
+                question,
+                terminal=self.terminal,
+                theme=self._theme,
+                show_default=question.show_default,
+            )
+
+            if self.terminal.does_styling and self.terminal.enter_fullscreen:
+                with self.terminal.fullscreen():
+                    self.terminal.stream.write(self.terminal.home + self.terminal.clear)
+                    self.terminal.stream.flush()
+                    return self._event_loop(sub_render)
+
+            self.clear_eos()
+            try:
+                return self._event_loop(sub_render)
+            finally:
+                if self.terminal.does_styling:
+                    self._relocate()
+                    self.clear_eos()
+
+    return _FocusFallbackRender(event_generator=event_generator)
 
 
 def _inquirer_select(entries: List[Entry]) -> List[str]:
@@ -192,7 +228,9 @@ def _inquirer_select(entries: List[Entry]) -> List[str]:
     try:
         render = _build_inquirer_render(inquirer)
         if render is not None:
-            answers = inquirer.prompt([question], render=render)
+            answers = inquirer.prompt(
+                [question], render=render, raise_keyboard_interrupt=True
+            )
         else:
             answers = inquirer.prompt([question])
         selected = answers["files"] if answers else None
