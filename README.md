@@ -21,6 +21,79 @@ interactively, and edit.
   without `xdg-open` the file is routed to the editor instead. All optional
   tools are plain `PATH` lookups, never hard build dependencies.
 
+## Installation
+
+### Quick install (Linux & macOS)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manojmanivannan/py-file-opener/main/install.sh | bash
+```
+
+This installs `py-file-opener` into an isolated virtual environment at
+`~/.local/share/py-file-opener/venv` (using `uv` when available, otherwise
+`python3 -m venv` + `pip`), symlinks the executable to
+`~/.local/bin/py-file-opener` (no `sudo` required), and adds a managed
+`# >>> py-file-opener >>>` block defining the `fo` shell helper to `~/.zshrc`
+or `~/.bashrc`. If `~/.local/bin` is not already on your `PATH`, the installer
+prints the exact line to add to your shell config.
+
+**Requirements:** `curl` and Python `>= 3.9.2` (with `venv`, e.g. `python3-venv`
+on Debian/Ubuntu) or `uv`. Optional companions (`fzf`, `bat`, `xdg-open`, `git`)
+are picked up from `PATH` at runtime.
+
+### Shell helper (`fo`)
+
+After restarting your shell (or running `source ~/.zshrc` / `source ~/.bashrc`),
+you can find files by case-insensitive pattern and open them directly with `fo`:
+
+```sh
+fo <pattern> [directory]   # directory defaults to '.'
+```
+
+For example, `fo picker` searches `.` (skipping `.git`, `.venv`, `venv`, etc.)
+and passes all matches to `py-file-opener`. To skip editing your shell config,
+pass `--no-shell-rc`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manojmanivannan/py-file-opener/main/install.sh | bash -s -- --no-shell-rc
+```
+
+### Options & upgrading
+
+- **Upgrade:** re-run the install command above (updates both the package and
+  the managed `fo()` block in place).
+- **Custom prefix** (e.g. system-wide under `/usr/local`):
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/manojmanivannan/py-file-opener/main/install.sh | PREFIX=/usr/local bash
+  ```
+- **Pin a tag, branch, or commit:**
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/manojmanivannan/py-file-opener/main/install.sh | PY_FILE_OPENER_REF=v0.2.0 bash
+  ```
+- **Install from a local clone:**
+  ```sh
+  git clone https://github.com/manojmanivannan/py-file-opener.git
+  cd py-file-opener
+  ./install.sh
+  ```
+
+### Uninstall
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manojmanivannan/py-file-opener/main/uninstall.sh | bash
+```
+
+This removes the executable, its virtual environment, and the managed `fo()`
+block from `~/.zshrc` / `~/.bashrc`. To also remove the frecency history cache
+(`~/.cache/py-file-opener`), pass `--purge`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/manojmanivannan/py-file-opener/main/uninstall.sh | bash -s -- --purge
+```
+
+If you installed with a custom `PREFIX`, pass the same `PREFIX` when uninstalling
+(e.g. `... | PREFIX=/usr/local bash`).
+
 ## Usage
 
 ```sh
