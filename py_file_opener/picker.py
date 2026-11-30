@@ -136,6 +136,34 @@ def main_select(
     return _inquirer_select(entries)
 
 
+def _build_inquirer_render(inquirer_mod):
+    """Build a ConsoleRender whose Checkbox opens the focused item on Enter when none are marked.
+
+    Returns None when inquirer_mod is a lightweight test stub without render internals.
+    """
+    if not hasattr(inquirer_mod, "render"):
+        return None
+    from inquirer import errors
+    from inquirer.render.console import ConsoleRender
+    from inquirer.render.console._checkbox import Checkbox
+    from readchar import key
+
+    class _FocusFallbackCheckbox(Checkbox):
+        def process_input(self, pressed):
+            if pressed == key.ENTER and not self.selection and self.question.choices:
+                value = self.question.choices[self.current]
+                raise errors.EndOfInput([getattr(value, "value", value)])
+            super().process_input(pressed)
+
+    class _FocusFallbackRender(ConsoleRender):
+        def render_factory(self, question_type):
+            if question_type == "checkbox":
+                return _FocusFallbackCheckbox
+            return super().render_factory(question_type)
+
+    return _FocusFallbackRender()
+
+
 def _inquirer_select(entries: List[Entry]) -> List[str]:
     """Multi-select via inquirer.Checkbox, mapped back to abs paths. Import is lazy."""
     try:
@@ -162,7 +190,11 @@ def _inquirer_select(entries: List[Entry]) -> List[str]:
         choices=choices,
     )
     try:
-        answers = inquirer.prompt([question])
+        render = _build_inquirer_render(inquirer)
+        if render is not None:
+            answers = inquirer.prompt([question], render=render)
+        else:
+            answers = inquirer.prompt([question])
         selected = answers["files"] if answers else None
     except (KeyboardInterrupt, Exception) as exc:  # noqa: B902 - any prompt failure = cancel
         raise PickerCancelled(str(getattr(exc, "args", [None])[0] or exc))
